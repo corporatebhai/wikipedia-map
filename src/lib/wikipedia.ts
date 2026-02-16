@@ -1,8 +1,14 @@
 // src/lib/wikipedia.ts
 
 const BASE_URL = "https://en.wikipedia.org/w/api.php";
+function createDomParser(): DOMParser {
+  if (typeof window === "undefined") {
+    throw new Error("DOMParser can only be used in the browser");
+  }
+  return new DOMParser();
+}
 
-const domParser = new DOMParser();
+
 
 /* ------------------ Types ------------------ */
 
@@ -11,13 +17,55 @@ export type WikiSubPagesResult = {
   links: string[];
 };
 
-/* ------------------ Helpers ------------------ */
+export type GeoSearchResult = {
+  pageid: number;
+  title: string;
+  lat: number;
+  lon: number;
+  dist: number;
+};
 
 type ApiQuery = Record<string, string | number>;
 
-async function queryApi(query: ApiQuery): Promise<any> {
+/* ------------------ Internal API Response Types ------------------ */
+
+type ParseResponse = {
+  parse: {
+    text: {
+      "*": string;
+    };
+    redirects?: {
+      to: string;
+    }[];
+  };
+};
+
+type RandomResponse = {
+  query: {
+    random: {
+      title: string;
+    }[];
+  };
+};
+
+type OpenSearchResponse = [
+  string,
+  string[],
+  string[],
+  string[]
+];
+
+type GeoSearchResponse = {
+  query: {
+    geosearch: GeoSearchResult[];
+  };
+};
+
+/* ------------------ Helpers ------------------ */
+
+async function queryApi<T>(query: ApiQuery): Promise<T> {
   const url = new URL(BASE_URL);
-  const params = { format: "json", origin: "*", ...query };
+  const params: Record<string, string | number> = { format: "json", origin: "*", ...query };
 
   Object.keys(params).forEach((key) =>
     url.searchParams.append(key, String(params[key]))
@@ -28,13 +76,13 @@ async function queryApi(query: ApiQuery): Promise<any> {
 }
 
 /**
- * Get the title of a page from a URL quickly, but inaccurately (no redirects)
+ * Get the title of a page from a URL quickly (no redirect resolution)
  */
 const getPageTitleQuickly = (url: string): string =>
   url.split("/").filter(Boolean).pop()!.split("#")[0];
 
 /**
- * Decide whether a page belongs to the main article namespace
+ * Check if a page belongs to the main article namespace
  */
 const isArticle = (name: string): boolean =>
   !(name.endsWith(":") ? name.slice(0, -1) : name).includes(":");
@@ -42,13 +90,15 @@ const isArticle = (name: string): boolean =>
 /* ------------------ Core parsing logic ------------------ */
 
 /**
- * Get parsed HTML for a page and info about redirects
+ * Get parsed HTML for a page and redirect info
  */
-async function getPageHtml(pageName: string): Promise<{
+async function getPageHtml(
+  pageName: string
+): Promise<{
   document: Document;
   redirectedTo: string;
 }> {
-  const res = await queryApi({
+  const res = await queryApi<ParseResponse>({
     action: "parse",
     page: pageName,
     prop: "text",
@@ -56,24 +106,36 @@ async function getPageHtml(pageName: string): Promise<{
     redirects: 1,
   });
 
+  const parser = createDomParser(); // 👈 MUST be inside function
+
+  const document = parser.parseFromString(
+    res.parse.text["*"],
+    "text/html"
+  );
+
   return {
-    document: domParser.parseFromString(
-      res.parse.text["*"],
-      "text/html"
-    ),
+    document,
     redirectedTo: res.parse.redirects?.[0]?.to ?? pageName,
   };
 }
 
+
+
 /**
- * Get the first non-empty paragraph (excluding coordinates)
+ * Get first non-empty paragraph (excluding coordinates)
  */
 function getFirstParagraph(root: Document): HTMLParagraphElement {
-  return Array.from(
+  const paragraph = Array.from(
     root.querySelectorAll<HTMLParagraphElement>(
       ".mw-parser-output > p:not(.mw-empty-elt)"
     )
-  ).find((p) => !p.querySelector("#coordinates"))!;
+  ).find((p) => !p.querySelector("#coordinates"));
+
+  if (!paragraph) {
+    throw new Error("No valid paragraph found");
+  }
+
+  return paragraph;
 }
 
 /**
@@ -112,7 +174,8 @@ export async function getSubPages(
   pageName: string,
   getNormalizedId: (value: string) => string
 ): Promise<WikiSubPagesResult> {
-  const { document, redirectedTo } = await getPageHtml(pageName);
+  const { document, redirectedTo } =
+    await getPageHtml(pageName);
 
   return {
     redirectedTo,
@@ -127,7 +190,7 @@ export async function getSubPages(
  * Get a random Wikipedia article title
  */
 export async function getRandomArticle(): Promise<string> {
-  const res = await queryApi({
+  const res = await queryApi<RandomResponse>({
     action: "query",
     list: "random",
     rnlimit: 1,
@@ -143,7 +206,7 @@ export async function getRandomArticle(): Promise<string> {
 export async function getSuggestions(
   search: string
 ): Promise<string[]> {
-  const res = await queryApi({
+  const res = await queryApi<OpenSearchResponse>({
     action: "opensearch",
     search,
     limit: 10,
@@ -151,4 +214,24 @@ export async function getSuggestions(
   });
 
   return res[1];
+}
+
+/**
+ * Fetch nearby Wikipedia pages around a lat/lon coordinate.
+ */
+export async function fetchNearbyPages(
+  lat: number,
+  lon: number,
+  radius = 10000,
+  limit = 50
+): Promise<GeoSearchResult[]> {
+  const res = await queryApi<GeoSearchResponse>({
+    action: "query",
+    list: "geosearch",
+    gscoord: `${lat}|${lon}`,
+    gsradius: radius,
+    gslimit: limit,
+  });
+
+  return res.query.geosearch;
 }
