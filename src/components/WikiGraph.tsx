@@ -395,7 +395,18 @@ const WikiGraph = forwardRef<WikiGraphHandle>((_, ref) => {
     nodes.add(loadedNodes);
     edges.add(loadedEdges);
 
-    const ctx = getCtx();
+    if (!ctxRef.current) {
+      ctxRef.current = {
+        nodes,
+        edges,
+        selectedNode: null,
+        tracenodes: [],
+        traceedges: [],
+        startpages: [],
+        isReset: false,
+      };
+    }
+    const ctx = ctxRef.current;
     ctx.startpages = loadedNodes
       .filter((node) => node.level === 0)
       .map((node) => node.id);
@@ -408,7 +419,7 @@ const WikiGraph = forwardRef<WikiGraphHandle>((_, ref) => {
         },
       });
     });
-  }, [edges, getCtx, nodes]);
+  }, [edges, nodes]);
 
   /* -------------------------------------------------- */
   /* Render                                             */
