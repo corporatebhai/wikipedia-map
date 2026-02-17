@@ -44,6 +44,50 @@ export type WikiGraphHandle = {
   saveGraph: () => void;
 };
 
+const connectionKey = (a: string, b: string): string =>
+  [a, b].sort().join("::");
+
+const toTitle = (id: string): string =>
+  decodeURIComponent(id).replace(/_/g, " ");
+
+function areNodesConnectedUndirected(
+  from: string,
+  to: string,
+  adjacency: Map<string, Set<string>>
+): string[] | null {
+  if (from === to) return [from];
+  const visited = new Set<string>([from]);
+  const queue = [from];
+  const parent = new Map<string, string | null>([[from, null]]);
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current) continue;
+
+    const next = adjacency.get(current);
+    if (!next) continue;
+
+    for (const node of next) {
+      if (!visited.has(node)) {
+        visited.add(node);
+        parent.set(node, current);
+        if (node === to) {
+          const path: string[] = [];
+          let cursor: string | null = node;
+          while (cursor) {
+            path.push(cursor);
+            cursor = parent.get(cursor) ?? null;
+          }
+          return path.reverse();
+        }
+        queue.push(node);
+      }
+    }
+  }
+
+  return null;
+}
+
 /* -------------------------------------------------- */
 /* Component                                          */
 /* -------------------------------------------------- */
@@ -53,10 +97,16 @@ const WikiGraph = forwardRef<WikiGraphHandle>((_, ref) => {
   const networkRef = useRef<Network | null>(null);
 
   const [progress, setProgress] = useState<number | null>(null);
+  const [connectionToast, setConnectionToast] = useState<{
+    a: string;
+    b: string;
+  } | null>(null);
 
   const nodes = useMemo(() => new DataSet<GraphNode>(), []);
   const edges = useMemo(() => new DataSet<GraphEdge>(), []);
   const ctxRef = useRef<GraphContext | null>(null);
+  const toastTimeoutRef = useRef<number | null>(null);
+  const announcedConnectionsRef = useRef<Set<string>>(new Set());
 
   const getCtx = useCallback((): GraphContext => {
     if (!ctxRef.current) {
@@ -73,6 +123,61 @@ const WikiGraph = forwardRef<WikiGraphHandle>((_, ref) => {
     return ctxRef.current;
   }, [edges, nodes]);
 
+  const showConnectionToast = useCallback((a: string, b: string) => {
+    setConnectionToast({ a: toTitle(a), b: toTitle(b) });
+    if (toastTimeoutRef.current) {
+      window.clearTimeout(toastTimeoutRef.current);
+    }
+    toastTimeoutRef.current = window.setTimeout(() => {
+      setConnectionToast(null);
+    }, 2000);
+  }, []);
+
+  const checkStartPageConnections = useCallback((ctx: GraphContext) => {
+    if (ctx.startpages.length < 2) return;
+
+    const adjacency = new Map<string, Set<string>>();
+    const allEdges = edges.get();
+
+    for (const edge of allEdges) {
+      const fromNeighbors = adjacency.get(edge.from) ?? new Set<string>();
+      fromNeighbors.add(edge.to);
+      adjacency.set(edge.from, fromNeighbors);
+
+      const toNeighbors = adjacency.get(edge.to) ?? new Set<string>();
+      toNeighbors.add(edge.from);
+      adjacency.set(edge.to, toNeighbors);
+    }
+
+    for (let i = 0; i < ctx.startpages.length - 1; i++) {
+      for (let j = i + 1; j < ctx.startpages.length; j++) {
+        const a = ctx.startpages[i];
+        const b = ctx.startpages[j];
+        const key = connectionKey(a, b);
+
+        if (announcedConnectionsRef.current.has(key)) continue;
+        const path = areNodesConnectedUndirected(a, b, adjacency);
+        if (!path) continue;
+
+        announcedConnectionsRef.current.add(key);
+        const connectorNodeId =
+          path.length > 2 ? path[Math.floor(path.length / 2)] : path[0];
+        const connectorNode = nodes.get(connectorNodeId);
+        if (connectorNode) {
+          nodes.update({
+            ...connectorNode,
+            color: {
+              background: "#ef4444",
+              border: "#fecaca",
+            },
+          });
+        }
+        showConnectionToast(a, b);
+        return;
+      }
+    }
+  }, [edges, nodes, showConnectionToast]);
+
   /* -------------------------------------------------- */
   /* Expand Node                                       */
   /* -------------------------------------------------- */
@@ -80,7 +185,12 @@ const WikiGraph = forwardRef<WikiGraphHandle>((_, ref) => {
   const expandNode = useCallback(async (nodeId: string) => {
     const decoded = decodeURIComponent(nodeId.replace(/_/g, " "));
 
-    const result = await getSubPages(decoded, getNormalizedId);
+    let result;
+    try {
+      result = await getSubPages(decoded, getNormalizedId);
+    } catch {
+      return;
+    }
     const ctx = getCtx();
 
     expandNodeCallback(
@@ -98,7 +208,9 @@ const WikiGraph = forwardRef<WikiGraphHandle>((_, ref) => {
           getEdgeConnectingHelper(edges, a, b),
       }
     );
-  }, [edges, getCtx, nodes]);
+
+    checkStartPageConnections(ctx);
+  }, [checkStartPageConnections, edges, getCtx, nodes]);
 
   /* -------------------------------------------------- */
   /* Imperative API                                    */
@@ -108,6 +220,12 @@ const WikiGraph = forwardRef<WikiGraphHandle>((_, ref) => {
     const ctx = getCtx();
     nodes.clear();
     edges.clear();
+    announcedConnectionsRef.current.clear();
+    setConnectionToast(null);
+    if (toastTimeoutRef.current) {
+      window.clearTimeout(toastTimeoutRef.current);
+      toastTimeoutRef.current = null;
+    }
     ctx.startpages = [];
     ctx.selectedNode = null;
   };
@@ -116,7 +234,11 @@ const WikiGraph = forwardRef<WikiGraphHandle>((_, ref) => {
     const ctx = getCtx();
     clear();
 
-    for (const input of inputs) {
+    const uniqueInputs = Array.from(
+      new Set(inputs.map((input) => getNormalizedId(input)))
+    ).map((id) => decodeURIComponent(id).replace(/_/g, " "));
+
+    for (const input of uniqueInputs) {
       const id = getNormalizedId(input);
 
       nodes.add({
@@ -129,6 +251,17 @@ const WikiGraph = forwardRef<WikiGraphHandle>((_, ref) => {
       });
 
       ctx.startpages.push(id);
+    }
+
+    if (networkRef.current && uniqueInputs.length > 0) {
+      requestAnimationFrame(() => {
+        networkRef.current?.fit({
+          animation: {
+            duration: 450,
+            easingFunction: "easeInOutQuad",
+          },
+        });
+      });
     }
   };
 
@@ -175,6 +308,20 @@ const WikiGraph = forwardRef<WikiGraphHandle>((_, ref) => {
         },
         nodes: {
           shape: "dot",
+          font: {
+            color: "#ffffff",
+            size: 15,
+            face: "Arial",
+            strokeColor: "#111827",
+            strokeWidth: 3,
+          },
+          shadow: {
+            enabled: true,
+            color: "rgba(255,255,255,0.85)",
+            size: 22,
+            x: 0,
+            y: 0,
+          },
           scaling: {
             min: 20,
             max: 30,
@@ -219,6 +366,9 @@ const WikiGraph = forwardRef<WikiGraphHandle>((_, ref) => {
     });
 
     return () => {
+      if (toastTimeoutRef.current) {
+        window.clearTimeout(toastTimeoutRef.current);
+      }
       network.destroy();
       networkRef.current = null;
     };
@@ -244,7 +394,21 @@ const WikiGraph = forwardRef<WikiGraphHandle>((_, ref) => {
 
     nodes.add(loadedNodes);
     edges.add(loadedEdges);
-  }, [edges, nodes]);
+
+    const ctx = getCtx();
+    ctx.startpages = loadedNodes
+      .filter((node) => node.level === 0)
+      .map((node) => node.id);
+
+    requestAnimationFrame(() => {
+      networkRef.current?.fit({
+        animation: {
+          duration: 350,
+          easingFunction: "easeInOutQuad",
+        },
+      });
+    });
+  }, [edges, getCtx, nodes]);
 
   /* -------------------------------------------------- */
   /* Render                                             */
@@ -255,7 +419,7 @@ const WikiGraph = forwardRef<WikiGraphHandle>((_, ref) => {
       <div ref={containerRef} className="w-full h-full" />
 
       {progress !== null && (
-        <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
+        <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 pointer-events-none">
           <div className="w-80 bg-gray-900 p-6 rounded-xl shadow-xl border border-white/10">
             <div className="text-white text-sm mb-3 text-center">
               Stabilizing graph... {progress}%
@@ -266,6 +430,17 @@ const WikiGraph = forwardRef<WikiGraphHandle>((_, ref) => {
                 className="h-full bg-blue-500 transition-all duration-200"
                 style={{ width: `${progress}%` }}
               />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {connectionToast && (
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-40 pointer-events-none">
+          <div className="relative">
+            <div className="absolute inset-0 rounded-full bg-emerald-400/30 blur-xl animate-pulse" />
+            <div className="relative px-5 py-3 rounded-full border border-emerald-300/60 bg-emerald-500/20 backdrop-blur-md text-emerald-100 text-sm shadow-lg">
+              Connected: {connectionToast.a} + {connectionToast.b}
             </div>
           </div>
         </div>

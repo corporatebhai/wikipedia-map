@@ -9,7 +9,8 @@ export function renameNode(
   getNormalizedId: (v: string) => string,
   wordwrap: (v: string, n: number) => string
 ): string {
-  const oldNode = ctx.nodes.get(oldId)!;
+  const oldNode = ctx.nodes.get(oldId);
+  if (!oldNode) return oldId;
   const newId = getNormalizedId(newName);
 
   if (newId === oldId) return oldId;
@@ -58,7 +59,8 @@ export function expandNodeCallback(
     getEdgeConnecting: (a: string, b: string) => GraphEdge | undefined;
   }
 ) {
-  const node = ctx.nodes.get(page)!;
+  const node = ctx.nodes.get(page);
+  if (!node) return;
   const level = node.level + 1;
 
   const [x, y] = helpers.getSpawnPosition(page);

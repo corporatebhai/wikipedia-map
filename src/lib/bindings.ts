@@ -74,10 +74,11 @@ export function bindNetworkEvents(
   /* ---------------- Device-specific bindings ---------------- */
 
   if (isTouchDevice) {
-    network.on("hold", expandEvent);
-    network.on("click", mobileTraceEvent);
+    network.on("click", expandEvent);
+    network.on("hold", mobileTraceEvent);
   } else {
     network.on("click", expandEvent);
+    network.on("selectNode", expandEvent);
 
     network.on("hoverNode", (params: { node: string }) =>
       traceBack(ctx, params.node, {

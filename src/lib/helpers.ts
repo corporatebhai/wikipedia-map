@@ -41,12 +41,12 @@ const lightenHex = (hex: string, percent: number) => {
 };
 
 export const getColor = (level: number) => {
-  const baseColors = ["#ff9800", "#1e88e5", "#43a047", "#8e24aa"];
-  const base = baseColors[level % baseColors.length];
+  const shade = Math.max(180, 255 - level * 12);
+  const base = `rgb(${shade}, ${shade}, ${shade})`;
 
   return {
     background: base,
-    border: lightenHex(base, -20),
+    border: "#ffffff",
   };
 };
 
@@ -105,4 +105,3 @@ export function edgesWidth(
     edge.width = width;
   });
 }
-

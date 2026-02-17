@@ -31,12 +31,33 @@ type ApiQuery = Record<string, string | number>;
 
 type ParseResponse = {
   parse: {
-    text: {
+    text?: {
       "*": string;
-    };
+    } | string;
     redirects?: {
       to: string;
     }[];
+  };
+  error?: {
+    code: string;
+    info: string;
+  };
+};
+
+type ParseLinksResponse = {
+  parse?: {
+    links?: Array<{
+      ns: number;
+      "*": string;
+      exists?: string;
+    }>;
+    redirects?: {
+      to: string;
+    }[];
+  };
+  error?: {
+    code: string;
+    info: string;
   };
 };
 
@@ -97,7 +118,7 @@ async function getPageHtml(
 ): Promise<{
   document: Document;
   redirectedTo: string;
-}> {
+} | null> {
   const res = await queryApi<ParseResponse>({
     action: "parse",
     page: pageName,
@@ -106,10 +127,23 @@ async function getPageHtml(
     redirects: 1,
   });
 
+  if (res.error || !res.parse) {
+    return null;
+  }
+
+  const html =
+    typeof res.parse.text === "string"
+      ? res.parse.text
+      : res.parse.text?.["*"];
+
+  if (!html) {
+    return null;
+  }
+
   const parser = createDomParser(); // 👈 MUST be inside function
 
   const document = parser.parseFromString(
-    res.parse.text["*"],
+    html,
     "text/html"
   );
 
@@ -174,16 +208,40 @@ export async function getSubPages(
   pageName: string,
   getNormalizedId: (value: string) => string
 ): Promise<WikiSubPagesResult> {
-  const { document, redirectedTo } =
-    await getPageHtml(pageName);
+  try {
+    const linksRes = await queryApi<ParseLinksResponse>({
+      action: "parse",
+      page: pageName,
+      prop: "links",
+      section: 0,
+      redirects: 1,
+    });
 
-  return {
-    redirectedTo,
-    links: getWikiLinks(
-      getFirstParagraph(document),
-      getNormalizedId
-    ),
-  };
+    if (!linksRes.error && linksRes.parse?.links) {
+      const redirectedTo = linksRes.parse.redirects?.[0]?.to ?? pageName;
+      const links = linksRes.parse.links
+        .filter((link) => link.ns === 0 && isArticle(link["*"]))
+        .map((link) => link["*"].replace(/_/g, " "));
+
+      const deduped = Array.from(
+        new Map(links.map((title) => [getNormalizedId(title), title])).values()
+      );
+
+      return { redirectedTo, links: deduped };
+    }
+
+    const page = await getPageHtml(pageName);
+    if (!page) return { redirectedTo: pageName, links: [] };
+    return {
+      redirectedTo: page.redirectedTo,
+      links: getWikiLinks(
+        getFirstParagraph(page.document),
+        getNormalizedId
+      ),
+    };
+  } catch {
+    return { redirectedTo: pageName, links: [] };
+  }
 }
 
 /**
