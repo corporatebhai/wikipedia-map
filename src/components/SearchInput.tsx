@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { fetchSuggestions } from "@/lib/suggestions";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 
 type Props = {
   value: string;
@@ -42,8 +44,8 @@ export default function SearchInput({
     lastInputSignal === hideSuggestionsSignal;
 
   return (
-    <div className="relative w-80">
-      <input
+    <div className="relative w-full">
+      <Input
         value={value}
         onChange={(e) => {
           onChange(e.target.value);
@@ -55,12 +57,12 @@ export default function SearchInput({
             setSuggestions([]);
           }
         }}
-        placeholder="Type page title, press Enter to add..."
-        className="w-full px-4 py-2 bg-gray-900 border border-white/20 rounded-lg text-white outline-none"
+        placeholder="Add article and press Enter"
+        className="h-11 border-stone-500/50 bg-[#16191a]/90 text-stone-100 placeholder:text-stone-400"
       />
 
       {showSuggestions && (
-        <div className="absolute w-full bg-gray-900 border border-white/20 rounded-lg mt-2 max-h-60 overflow-y-auto z-50">
+        <div className="absolute z-50 mt-2 max-h-64 w-full overflow-y-auto rounded-md border border-stone-600/60 bg-[#121416] shadow-2xl">
           {suggestions.map((item) => (
             <div
               key={item}
@@ -68,7 +70,10 @@ export default function SearchInput({
                 onAdd(item);
                 setSuggestions([]);
               }}
-              className="px-4 py-2 hover:bg-gray-800 cursor-pointer text-sm text-white"
+              className={cn(
+                "cursor-pointer border-b border-stone-800/90 px-3 py-2.5 text-sm text-stone-200 last:border-b-0",
+                "hover:bg-stone-800/80 hover:text-stone-50"
+              )}
             >
               {item}
             </div>

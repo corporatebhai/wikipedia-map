@@ -426,7 +426,7 @@ const WikiGraph = forwardRef<WikiGraphHandle>((_, ref) => {
   /* -------------------------------------------------- */
 
   return (
-    <div className="relative w-full h-[85vh] border border-white/20 rounded-lg overflow-hidden">
+    <div className="relative h-[78vh] w-full overflow-hidden rounded-lg border border-stone-700/40 bg-[#090b0c]">
       <div ref={containerRef} className="w-full h-full" />
 
       {progress !== null && (

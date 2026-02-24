@@ -4,6 +4,9 @@ import { useState } from "react";
 import type { WikiGraphHandle } from "./WikiGraph";
 import SearchInput from "@/components/SearchInput";
 import { getNormalizedId } from "@/lib/helpers";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
 
 
 type Props = {
@@ -69,58 +72,56 @@ export default function ControlPanel({ graphRef }: Props) {
   };
 
   return (
-    <div className="w-full flex flex-col md:flex-row gap-3 p-4 bg-white/5 backdrop-blur rounded-lg border border-white/10">
-      <div className="flex-1 space-y-2">
+    <Card className="border-stone-700/40 bg-[#0d0f11]/70">
+      <CardContent className="space-y-3 p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
+          <div className="flex-1">
+            <SearchInput
+              value={input}
+              onChange={setInput}
+              onAdd={addPage}
+              hideSuggestionsSignal={hideSuggestionsSignal}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 lg:flex lg:flex-nowrap">
+            <Button
+              onClick={() => void handleGo()}
+              className="bg-stone-100 text-stone-900 hover:bg-stone-200"
+            >
+              Map Links
+            </Button>
+            <Button onClick={handleRandom} variant="secondary">
+              Random Seed
+            </Button>
+            <Button onClick={handleClear} variant="destructive">
+              Reset
+            </Button>
+            <Button onClick={() => graphRef.current?.saveGraph()} variant="outline">
+              Save Graph
+            </Button>
+          </div>
+        </div>
+
+        <p className="text-xs uppercase tracking-[0.12em] text-stone-400">
+          Enter multiple topics and map how they intersect
+        </p>
+
         {selectedPages.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {selectedPages.map((page) => (
-              <button
+              <Badge
                 key={getNormalizedId(page)}
+                className="cursor-pointer bg-[#1d2124] text-stone-100 border-stone-600/60 hover:bg-[#2b3136]"
                 onClick={() => removePage(page)}
-                className="px-3 py-1 rounded-full bg-blue-600/80 hover:bg-blue-500 text-xs text-white border border-blue-300/30"
-                title="Remove"
+                title="Remove topic"
               >
                 {page} ×
-              </button>
+              </Badge>
             ))}
           </div>
         )}
-
-        <SearchInput
-          value={input}
-          onChange={setInput}
-          onAdd={addPage}
-          hideSuggestionsSignal={hideSuggestionsSignal}
-        />
-      </div>
-
-      <button
-        onClick={() => void handleGo()}
-        className="px-4 py-2 rounded bg-blue-600 hover:bg-blue-700 transition"
-      >
-        Go
-      </button>
-
-      <button
-        onClick={handleRandom}
-        className="px-4 py-2 rounded bg-purple-600 hover:bg-purple-700 transition"
-      >
-        Random
-      </button>
-
-      <button
-        onClick={handleClear}
-        className="px-4 py-2 rounded bg-red-600 hover:bg-red-700 transition"
-      >
-        Clear
-      </button>
-
-      <button
-        onClick={() => graphRef.current?.saveGraph()}
-        className="bg-purple-600 hover:bg-purple-700 px-3 py-2 rounded"
-      >
-        Save Graph
-      </button>
-    </div>
+      </CardContent>
+    </Card>
   );
 }
